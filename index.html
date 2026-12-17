@@ -1506,7 +1506,7 @@
         '<b>' + esc(x.name) + '</b> <span style="color:#889;font-size:12px">' + esc(x.id) + '</span><div style="font-size:12px;color:#445;margin-top:2px">' + info + '</div>' +
         '<div>' + (x.active
           ? b('✏️ Edit', "stEdit('" + x.id + "')") + b('🎲 Random code', "stResetPin('" + x.id + "')") + (temp ? '' : b('📱 Reset phone', "stResetPhone('" + x.id + "')")) + (temp ? '' : b(x.supervisor ? '⭐ Remove supervisor' : '⭐ Make supervisor', "stSup('" + x.id + "'," + (!x.supervisor) + ")")) + b('Remove', "stSetActive('" + x.id + "',false)", 'red')
-          : b('Re-activate', "stSetActive('" + x.id + "',true)")) + '</div>' +
+          : (temp ? b('Re-activate (new dates)', "stReactTempUI('" + x.id + "')") : b('Re-activate', "stSetActive('" + x.id + "',true)"))) + '</div>' +
         (x.pendingAt ? '<div class="ack-box" style="margin-top:8px">📱 <b>New phone request</b> (' + esc(x.pendingAt) + '). Approving replaces their old phone.<div class="row"><button class="btn green" style="margin-top:6px;padding:8px 0;font-size:13px" onclick="stPhoneUI(\'' + esc(x.id) + '\',true)">Approve new phone</button><button class="btn red" style="margin-top:6px;padding:8px 0;font-size:13px" onclick="stPhoneUI(\'' + esc(x.id) + '\',false)">Deny</button></div></div>' : '') +
         '<div style="margin-top:8px;font-size:12.5px"><b>🏷 Category:</b> ' + esc(CAT_LABEL[x.category] || 'Regular') + '</div>' +
         '<div class="row" style="margin-top:4px"><select id="sc_' + esc(x.id) + '" style="flex:2;margin-top:0;padding:9px" onchange="stCatChange(\'' + esc(x.id) + '\')">' + Object.keys(CAT_LABEL).map(k => '<option value="' + k + '"' + (k === (x.category || 'REGULAR') ? ' selected' : '') + '>' + CAT_LABEL[k] + '</option>').join('') + '</select><button class="btn" style="margin-top:0;flex:1;padding:8px 0;font-size:13px" onclick="stCatUI(\'' + esc(x.id) + '\')">Change category</button></div>' +
@@ -1538,6 +1538,23 @@
       if (!confirm('Change ' + x.name + ' to ' + CAT_LABEL[cat] + '?' + (cat === 'TEMP' && x.type !== 'TEMP' ? ' He/she will only work on the host’s phone between the dates.' : x.type === 'TEMP' && cat !== 'TEMP' ? ' He/she will use his/her own phone (first sign-in is approved automatically).' : ''))) return;
       amsg('stMsg', 'Saving…', true);
       adminCall('setCategory', body).then(r => { amsg('stMsg', r.message || '', r.ok); if (r.ok) loadAdminStaff(); }).catch(e => amsg('stMsg', 'Connection error — NOT saved. ' + e.message, false));
+    }
+
+    function stReactTempUI(id) {
+      const x = stList.find(v => v.id === id), box = $('stEd_' + id); if (!x || !box) return;
+      if (box.innerHTML) { box.innerHTML = ''; return; }
+      const t = todayISO();
+      box.innerHTML = '<div style="margin-top:6px;border-top:1px dashed #dde;padding-top:6px"><div class="mini">New working dates and phone for ' + esc(x.name) + '</div>' +
+        '<div class="row"><label style="font-size:12px;flex:1">From<input type="date" id="rtFrom_' + id + '" value="' + t + '"></label><label style="font-size:12px;flex:1">To<input type="date" id="rtTo_' + id + '" value="' + t + '"></label></div>' +
+        '<div class="row"><select id="rtHost_' + id + '">' + hostOptions('') + '</select></div>' +
+        '<div class="row"><input type="number" id="rtDaily_' + id + '" step="0.01" value="' + (x.dailyRate || 0) + '" placeholder="Daily rate (0 = hourly rate)"></div>' +
+        '<button class="btn green" style="margin-top:4px" onclick="stReactTempSave(\'' + id + '\')">Re-activate</button></div>';
+    }
+    function stReactTempSave(id) {
+      const d = { id: id, from: $('rtFrom_' + id).value, to: $('rtTo_' + id).value, host: $('rtHost_' + id).value, dailyRate: $('rtDaily_' + id).value };
+      if (!d.host) return alert('Pick whose phone he/she will use.');
+      amsg('stMsg', 'Saving…', true);
+      adminCall('reactivateTemp', d).then(r => { amsg('stMsg', r.message || '', r.ok); if (r.ok) { loadAdminStaff(); loadStaff(); } }).catch(e => amsg('stMsg', 'Connection error — NOT saved. ' + e.message, false));
     }
     function stUserUI(id) {
       const v = ($('su_' + id).value || '').trim().toLowerCase();
