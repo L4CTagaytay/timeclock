@@ -672,8 +672,9 @@
     }
 
     // ===================== SIGN-IN (username + access code) =====================
+    let TMP_PIN = ''; // temporary staff code: kept in memory only, never saved on the host's phone
     let SIGNIN = false; try { SIGNIN = localStorage.getItem('tcSignIn') === '1'; } catch (e) {}
-    function clearPin() { const ss = SIGNIN ? getSession() : null; $('pin').value = ss && ss.pin ? ss.pin : ''; }
+    function clearPin() { const ss = SIGNIN ? getSession() : null; $('pin').value = ss ? (ss.pin || (ss.temp ? TMP_PIN : '')) : ''; }
     function getSession() { try { return JSON.parse(localStorage.getItem('tcSession') || 'null'); } catch (e) { return null; } }
     function setSignInMode(on) {
       SIGNIN = on; try { localStorage.setItem('tcSignIn', on ? '1' : '0'); if (on) localStorage.removeItem('tcStaff'); } catch (e) {}
@@ -682,11 +683,12 @@
     }
     function applySession() {
       setSignInMode(true);
-      const ss = getSession();
+      let ss = getSession();
+      if (ss && ss.temp && !TMP_PIN) { try { localStorage.removeItem('tcSession'); } catch (e) {} ss = null; }
       if (ss && ss.id) {
         staffList = [{ id: ss.id, name: ss.name, fp: ss.fp, temp: ss.temp, payslipOnly: ss.payslipOnly, category: ss.category || '' }];
         $('staff').innerHTML = '<option value="' + esc(ss.id) + '">' + esc(ss.name) + '</option>'; $('staff').value = ss.id;
-        $('pin').value = ss.pin || '';
+        $('pin').value = ss.pin || (ss.temp ? TMP_PIN : '');
         $('loginBox').style.display = 'none'; $('whoBox').style.display = 'flex'; $('whoName').textContent = ss.name;
       } else {
         staffList = []; $('staff').innerHTML = '<option value=""></option>'; $('staff').value = ''; $('pin').value = '';
@@ -706,7 +708,7 @@
           return;
         }
         const x = r.staff;
-        try { localStorage.setItem('tcSession', JSON.stringify({ id: x.id, name: x.name, fp: x.fp, temp: x.temp, payslipOnly: x.payslipOnly, category: x.category || '', pin: p })); } catch (e) {}
+        try { localStorage.setItem('tcSession', JSON.stringify({ id: x.id, name: x.name, fp: x.fp, temp: x.temp, payslipOnly: x.payslipOnly, category: x.category || '', pin: x.temp ? '' : p })); if (x.temp) TMP_PIN = p; } catch (e) {}
         $('liUser').value = ''; $('liPin').value = ''; $('liMsg').innerHTML = '';
         applySession(); refreshNotices();
       }).catch(e => { $('liBtn').disabled = false; $('liMsg').innerHTML = '<span style="color:#b00020">Connection error: ' + esc(e.message) + '</span>'; });
@@ -723,18 +725,23 @@
         .then(r => {
           if (!r.ok) { $('liMsg').innerHTML = '<span style="color:#b00020">' + esc(r.message) + '</span>'; return; }
           const x = r.staff;
-          try { localStorage.setItem('tcSession', JSON.stringify({ id: x.id, name: x.name, fp: x.fp, temp: x.temp, payslipOnly: x.payslipOnly, category: x.category || '', pin: p })); } catch (e) {}
+          try { localStorage.setItem('tcSession', JSON.stringify({ id: x.id, name: x.name, fp: x.fp, temp: x.temp, payslipOnly: x.payslipOnly, category: x.category || '', pin: x.temp ? '' : p })); if (x.temp) TMP_PIN = p; } catch (e) {}
           $('liUser').value = ''; $('liPin').value = ''; $('liMsg').innerHTML = '';
           applySession(); refreshNotices(); alert('✅ ' + (r.message || 'Phone confirmed.'));
         }).catch(e => { $('liMsg').innerHTML = '<span style="color:#b00020">' + esc(e.name === 'NotAllowedError' ? 'Fingerprint was cancelled or not recognised. The admin can still approve this phone.' : e.message) + '</span>'; });
     }
     function signOutUI(msg) {
-      try { localStorage.removeItem('tcSession'); localStorage.removeItem('tcLastStaff'); } catch (e) {}
+      TMP_PIN = ''; try { localStorage.removeItem('tcSession'); localStorage.removeItem('tcLastStaff'); } catch (e) {}
       ['payslipsOut', 'reqOut', 'slOut'].forEach(k => { if ($(k)) $(k).innerHTML = ''; });
       try { $('slip').innerHTML = ''; $('slip').style.display = 'none'; } catch (e) {}
       applySession(); refreshNotices();
       if (msg) $('liMsg').innerHTML = '<span style="color:#b00020">' + esc(msg) + '</span>';
     }
+
+    // temporary staff on a host's phone: sign out after 3 minutes without use, so the host can't see their pay
+    let tmpIdleAt = Date.now();
+    ['click', 'touchstart', 'keydown'].forEach(ev => document.addEventListener(ev, () => { tmpIdleAt = Date.now(); }, true));
+    setInterval(() => { try { const ss = SIGNIN ? getSession() : null; if (ss && ss.temp && Date.now() - tmpIdleAt > 3 * 60 * 1000) signOutUI('Signed out automatically after 3 minutes (temporary staff on a shared phone).'); } catch (e) {} }, 30000);
     function cachedStaff() { try { const a = JSON.parse(localStorage.getItem('tcStaff') || 'null'); return Array.isArray(a) && a.length ? a : null; } catch (e) { return null; } }
     function loadStaff() {
       loadTries++;
@@ -1039,6 +1046,7 @@
             if (noLoc && !res.ok) { checkLocationStatus(); res.message = '📍 Location is OFF or blocked. Turn on Location/GPS and allow location for this page.'; }
             punchResult(!!res.ok, res.message || (res.ok ? '' : 'The server did not accept the punch.'));
             if (res.ok) clearPin();
+            if (res.ok && SIGNIN && (getSession() || {}).temp) setTimeout(() => signOutUI('Signed out automatically (temporary staff on a shared phone).'), 6000);
             if (res.finalPayslip) setTimeout(refreshNotices, 1500);
             prefetchChallenge();
           })
