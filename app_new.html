@@ -112,6 +112,7 @@
     .stEye { cursor: pointer; text-decoration: none; font-size: 13px; } .stpin { font-family: ui-monospace, monospace; letter-spacing: 1px; font-weight: 700; }
     .ack-box { margin-top: 10px; padding: 10px; border-radius: 12px; background: #fdf0f5; border: 1px solid #f7c6da; font-size: 13px; } html.dark .ack-box { background: #2a1f26; border-color: #4a2a3a; }
     #reqOut .stbl td, #reqOut .stbl th, #reqOut .sdbox { text-align: left; }
+    .awolbox { background: #dc2626; color: #fff; border-radius: 14px; padding: 12px; margin-bottom: 8px; font-size: 13.5px; text-align: left; }
     .stlegend { font-size: 11px; color: var(--sub); margin: 12px 2px 4px; }
     .stbl { width: 100%; border-collapse: collapse; font-size: 12.5px; background: #fff; border: 1px solid var(--line); border-radius: 14px; overflow: hidden; }
     .stbl > thead > tr > th { text-align: left; font-size: 11px; text-transform: uppercase; color: var(--sub); padding: 8px 6px; border-bottom: 1px solid var(--line); background: #faf7f9; }
@@ -1151,7 +1152,7 @@
         p.days.forEach(d => {
           if (d.note && d.date === todayStr && d.in && d.in !== '—' && (!d.out || d.out === '—')) { d.note = ''; d.onShift = true; onShift++; }
           r2 += '<tr><td>' + esc(d.date.slice(5)) + (d.tag ? ' <b style="color:#b45309">' + esc(d.tag) + '</b>' : '') + '</td>' + inCell(d) + '<td>' + esc(d.out) + '</td>' +
-            '<td class="r">' + (d.onShift ? '<span style="color:#1a73e8">on shift</span>' : d.note ? '<span style="color:#b00020">' + esc(d.note) + '</span>' : (d.hours || 0).toFixed(2)) + '</td></tr>';
+            '<td class="r">' + (d.onShift ? '<span style="color:#1a73e8">on shift</span>' : d.note ? (/approved/i.test(d.note) ? '<span style="color:#16a34a">' + esc(d.note) + '</span>' : '<span style="color:#b00020' + (d.note === 'AWOL' ? ';font-weight:800' : '') + '">' + esc(d.note) + '</span>') : (d.hours || 0).toFixed(2)) + '</td></tr>';
         });
         el.innerHTML = '<h3>' + esc(p.name) + '</h3>' +
           '<div class="sub">Cutoff: ' + esc(p.cutoff) + '</div>' +
@@ -1168,7 +1169,7 @@
       let rows = '';
       p.days.forEach(d => {
         rows += '<tr><td>' + esc(d.date.slice(5)) + (d.tag ? ' <b style="color:#b45309">' + esc(d.tag) + '</b>' : '') + '</td>' + inCell(d) + '<td>' + esc(d.out) + '</td>' +
-          '<td class="r">' + (d.note ? '<span style="color:#b00020">' + esc(d.note) + '</span>' : d.hours.toFixed(2)) + '</td>' +
+          '<td class="r">' + (d.note ? (/approved/i.test(d.note) ? '<span style="color:#16a34a">' + esc(d.note) + '</span>' : '<span style="color:#b00020' + (d.note === 'AWOL' ? ';font-weight:800' : '') + '">' + esc(d.note) + '</span>') : d.hours.toFixed(2)) + '</td>' +
           '<td class="r">' + (d.note ? '' : d.ot.toFixed(2)) + '</td></tr>';
       });
       let lines =
@@ -1470,8 +1471,10 @@
         if (n.supTodo) msgs.push('🧾 ' + n.supTodo.count + ' exit clearance(s) waiting for your check (Requests tab → Exit clearance to check).');
         if (n.exitPending) msgs.push('📋 Please complete your <b>exit forms</b> (Requests tab → Exit forms) before accepting your final payslip.');
         if (n.requestUpdates) msgs.push('🔔 The admin answered your request. Tap <b>My requests</b> to see it.');
-        $('staffNotice').innerHTML = msgs.join('<br>');
-        $('staffNotice').style.display = msgs.length ? 'block' : 'none';
+        const awolH = (n.awol || []).length ? '<div class="awolbox"><b>⚠️ Warning! Absence Without Leave (AWOL)</b><div style="margin-top:4px">You were scheduled but did not TIME IN on ' + n.awol.map(d => '<b>' + esc(niceRange(d, d).replace(/–\d+,/, ',')) + '</b>').join(', ') + '. Please file a <b>Sick leave</b> request for ' + (n.awol.length > 1 ? 'these dates' : 'this date') + '. Unfiled absences are recorded as AWOL on your payslip.</div>' +
+          n.awol.map(d => '<button class="sbtn" style="margin-top:6px;background:#fff;color:#b91c1c" onclick="fileAwolUI(\'' + d + '\')">📝 File sick leave for ' + esc(d) + '</button>').join('') + '</div>' : '';
+        $('staffNotice').innerHTML = awolH + msgs.join('<br>');
+        $('staffNotice').style.display = (msgs.length || awolH) ? 'block' : 'none';
       }).catch(() => {});
     }
     $('staff').addEventListener('change', () => { $('payslipsOut').innerHTML = ''; $('reqOut').innerHTML = ''; refreshNotices(); });
@@ -1674,7 +1677,7 @@
     // ===================== STAFF PAYSLIPS =====================
     function staffSlipHtml(p) {
       let rows = '';
-      p.days.forEach(d => { const lm = lateMins(d); rows += '<tr><td' + (lm ? ' style="color:#dc2626;font-weight:700;background:#fef2f2"' : '') + '>' + esc(d.date.slice(5)) + (d.tag ? ' <b style="color:#b45309">' + esc(d.tag) + '</b>' : '') + (d.adm ? '<div style="font-size:10px;color:#2563eb">✎ added by admin</div>' : '') + (lm ? '<div style="font-size:10px">late ' + lm + ' min</div>' : '') + '</td><td class="r">' + (d.note ? '<span style="color:#b00020">' + esc(d.note) + '</span>' : d.hours.toFixed(2)) + '</td><td class="r">' + (d.note ? '' : d.ot.toFixed(2)) + '</td></tr>'; });
+      p.days.forEach(d => { const lm = lateMins(d); rows += '<tr><td' + (lm ? ' style="color:#dc2626;font-weight:700;background:#fef2f2"' : '') + '>' + esc(d.date.slice(5)) + (d.tag ? ' <b style="color:#b45309">' + esc(d.tag) + '</b>' : '') + (d.adm ? '<div style="font-size:10px;color:#2563eb">✎ added by admin</div>' : '') + (lm ? '<div style="font-size:10px">late ' + lm + ' min</div>' : '') + '</td><td class="r">' + (d.note ? (/approved/i.test(d.note) ? '<span style="color:#16a34a">' + esc(d.note) + '</span>' : '<span style="color:#b00020' + (d.note === 'AWOL' ? ';font-weight:800' : '') + '">' + esc(d.note) + '</span>') : d.hours.toFixed(2)) + '</td><td class="r">' + (d.note ? '' : d.ot.toFixed(2)) + '</td></tr>'; });
       let t = '<div><span>Days worked</span><span>' + p.daysWorked + '</span></div>' +
         '<div><span>Regular: ' + p.regHours.toFixed(2) + ' h × ' + peso(p.rate) + '</span><span>' + peso(p.regPay) + '</span></div>' +
         '<div><span>OT: ' + p.otHours.toFixed(2) + ' h × ' + peso(p.rate) + ' × ' + p.otMult + '</span><span>' + peso(p.otPay) + '</span></div>';
@@ -2365,6 +2368,14 @@
     }
 
     function myReqRow(id) { const tr = $('mrq_' + id); if (!tr) return; const open = tr.style.display !== 'none'; document.querySelectorAll('#reqOut .myrq').forEach(x => x.style.display = 'none'); if (!open) tr.style.display = ''; }
+
+    function fileAwolUI(d) {
+      showTab('Req');
+      try { $('rqFold').open = true; } catch (e) {}
+      $('rqType').value = 'SICK'; rqTypeChange();
+      $('rqFrom').value = d; $('rqTo').value = d;
+      setTimeout(() => { try { $('rqCat').focus(); $('rqFold').scrollIntoView({ behavior: 'smooth', block: 'start' }); } catch (e) {} }, 150);
+    }
     function loadMyRequests() {
       const a = needPin('reqOut'); if (!a) return;
       $('reqOut').innerHTML = '<div style="color:#1a73e8;font-weight:600;margin-top:8px">Loading…</div>';
@@ -2464,7 +2475,7 @@
         rows += '<tr><td>' + esc(d.date.slice(5)) + (d.tag ? ' <b style="color:#b45309">' + esc(d.tag) + '</b>' : '') + (d.adm ? ' <span style="font-size:10px;color:#2563eb">✎ admin</span>' : '') + fixBtn + '</td>' +
           (full ? (function () { const lm = (String(d.adj || '').match(/Late (\d+)m/) || [])[1]; const late = lm && +lm > 1;
             return '<td' + (late ? ' style="color:#dc2626;font-weight:700;background:#fef2f2"' : '') + '>' + esc(d.in || '') + (late ? '<div style="font-size:10px">late ' + lm + ' min</div>' : '') + '</td><td>' + esc(d.out || '') + '</td>'; })() : '') +
-          '<td class="r">' + (d.note ? '<span style="color:#b00020">' + esc(d.note) + '</span>' : d.hours.toFixed(2)) + '</td><td class="r">' + (d.note ? '' : d.ot.toFixed(2)) + '</td></tr>';
+          '<td class="r">' + (d.note ? (/approved/i.test(d.note) ? '<span style="color:#16a34a">' + esc(d.note) + '</span>' : '<span style="color:#b00020' + (d.note === 'AWOL' ? ';font-weight:800' : '') + '">' + esc(d.note) + '</span>') : d.hours.toFixed(2)) + '</td><td class="r">' + (d.note ? '' : d.ot.toFixed(2)) + '</td></tr>';
       });
       let t = '<div><span>Days worked</span><span>' + p.daysWorked + '</span></div>' +
         '<div><span>Regular: ' + p.regHours.toFixed(2) + ' h × ' + peso(p.rate) + '</span><span>' + peso(p.regPay) + '</span></div>' +
